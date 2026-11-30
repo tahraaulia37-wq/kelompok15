@@ -44,7 +44,7 @@ model, preprocessor, label_encoder = load_assets()
 # 3. Sidebar Informasi & Panduan Pengujian
 with st.sidebar:
     st.image("https://cdn-icons-png.flaticon.com/512/3094/3094837.png", width=80)
-    st.title("Insomnia Risk")
+    st.title("restradar")
     st.divider()
     
     st.subheader("📌 Tentang Model")
