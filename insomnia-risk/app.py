@@ -34,10 +34,14 @@ st.markdown("""
 @st.cache_resource
 def load_assets():
     base_dir = os.path.dirname(os.path.abspath(__file__))
-    model = joblib.load(os.path.join(base_dir, 'model_insomnia_xgb.pkl'))
-    preprocessor = joblib.load(os.path.join(base_dir, 'preprocessor.pkl'))
-    label_encoder = joblib.load(os.path.join(base_dir, 'label_encoder.pkl'))
-    return model, preprocessor, label_encoder
+    try:
+        model = joblib.load(os.path.join(base_dir, 'model_insomnia_xgb.pkl'))
+        preprocessor = joblib.load(os.path.join(base_dir, 'preprocessor.pkl'))
+        label_encoder = joblib.load(os.path.join(base_dir, 'label_encoder.pkl'))
+        return model, preprocessor, label_encoder
+    except FileNotFoundError as e:
+        st.error(f"❌ File model tidak ditemukan: {e}. Pastikan `model_insomnia_xgb.pkl`, `preprocessor.pkl`, dan `label_encoder.pkl` berada di folder yang sama dengan file aplikasi ini.")
+        st.stop()
 
 model, preprocessor, label_encoder = load_assets()
 
@@ -55,9 +59,9 @@ with st.sidebar:
     
     st.subheader("🧪 Panduan Skala Input")
     st.markdown("""
-    * **1 – 3:** Rendah / Sangat Baik
-    * **4 – 7:** Sedang / Wajar
-    * **8 – 10:** Tinggi / Berat
+- **1 – 3:** Rendah / Sangat Baik
+- **4 – 7:** Sedang / Wajar
+- **8 – 10:** Tinggi / Berat
     """)
 
 # 4. Header Utama
@@ -78,11 +82,23 @@ with col_input:
             c1, c2 = st.columns(2)
             with c1:
                 age = st.number_input("Usia (Tahun)", min_value=10, max_value=100, value=25)
-                gender = st.selectbox("Jenis Kelamin", ["Male", "Female", "Other"])
-                occupation = st.selectbox(
-                    "Pekerjaan", 
-                    ["Student", "Software Engineer", "Doctor", "Teacher", "Designer", "Manager", "Freelancer", "Researcher"]
-                )
+                
+                # === [PERUBAHAN 1] Tampilan Bahasa Indonesia tanpa mengubah nilai input model ===
+                gender_map = {"Male": "Laki-laki", "Female": "Perempuan", "Other": "Lainnya"}
+                gender = st.selectbox("Jenis Kelamin", list(gender_map.keys()), format_func=lambda x: gender_map[x])
+                
+                occ_map = {
+                    "Student": "Pelajar / Mahasiswa",
+                    "Software Engineer": "Software Engineer / IT",
+                    "Doctor": "Dokter / Tenaga Medis",
+                    "Teacher": "Guru / Dosen",
+                    "Designer": "Desainer",
+                    "Manager": "Manajer",
+                    "Freelancer": "Freelancer / Pekerja Lepas",
+                    "Researcher": "Peneliti"
+                }
+                occupation = st.selectbox("Pekerjaan", list(occ_map.keys()), format_func=lambda x: occ_map[x])
+                
             with c2:
                 caffeine_cups = st.number_input("Konsumsi Kafein (Cangkir/Hari)", min_value=0, max_value=15, value=1)
                 physical_activity = st.number_input("Aktivitas Fisik (Menit/Hari)", min_value=0, max_value=300, value=30)
@@ -94,7 +110,7 @@ with col_input:
                 phone_before_sleep = st.number_input("Main HP Sebelum Tidur (Menit)", min_value=0, max_value=300, value=45)
                 notifications = st.number_input("Notifikasi Diterima / Hari", min_value=0, max_value=500, value=60)
             with c4:
-               # 1. Slider Tingkat Stres + Keterangan Dinamis
+                # 1. Slider Tingkat Stres + Keterangan Dinamis
                 stress_level = st.slider(
                     "Tingkat Stres Harian (1 - 10)", 
                     min_value=1, max_value=10, value=5,
@@ -145,6 +161,11 @@ with col_result:
     if not submit:
         st.info("👈 Silakan isi data di sebelah kiri dan klik **Analisis Risiko Insomnia Sekarang** untuk melihat hasil diagnosa.")
     else:
+        # === [PERUBAHAN 2] Validasi durasi main HP sebelum prediksi dijalankan ===
+        if phone_before_sleep > (daily_screen_time * 60):
+            st.error("⚠️ Durasi **Main HP Sebelum Tidur** tidak boleh melebihi **Total Screen Time Harian**.")
+            st.stop()
+
         # Susun DataFrame
         input_data = pd.DataFrame([{
             'age': age,
@@ -170,20 +191,18 @@ with col_result:
         X_processed = preprocessor.transform(input_data)
         pred_proba = model.predict_proba(X_processed)[0]
 
-        # Threshold Tuning
+        # === [PERUBAHAN 3] Threshold tuning agar tidak bertabrakan dengan kelas dominan ===
         classes = list(label_encoder.classes_)
         idx_high = classes.index('High')
         idx_mod = classes.index('Moderate')
         idx_low = classes.index('Low')
 
-        # Prioritaskan High hanya jika probabilitasnya >= 0.30 DAN lebih besar dari Low
-        if pred_proba[idx_high] >= 0.30 and pred_proba[idx_high] > pred_proba[idx_low]:
+        if pred_proba[idx_high] >= 0.35 and pred_proba[idx_high] >= pred_proba[idx_mod]:
             pred_label = 'High'
-        # Prioritaskan Moderate jika probabilitasnya >= 0.30 dan High tidak mendominasi
-        elif pred_proba[idx_mod] >= 0.31 and pred_proba[idx_low] < 0.55:
+        elif pred_proba[idx_mod] >= 0.35 and pred_proba[idx_mod] >= pred_proba[idx_low]:
             pred_label = 'Moderate'
         else:
-            pred_label = label_encoder.inverse_transform([np.argmax(pred_proba)])[0]
+            pred_label = classes[int(np.argmax(pred_proba))]
 
         # Banner Status Utama
         if pred_label == 'High':
@@ -206,19 +225,25 @@ with col_result:
             help="Hasil perkalian Tingkat Stres dan Kelelahan Mental (Ideal < 25)."
         )
 
-        # Grafik Distribusi Probabilitas
+        # === [PERUBAHAN 4] Grafik diurutkan secara logis: Low -> Moderate -> High ===
         st.markdown("**Distribusi Probabilitas Model:**")
+        ordered_classes = ['Low', 'Moderate', 'High']
+        ordered_probs = [round(float(pred_proba[classes.index(c)]) * 100, 2) for c in ordered_classes]
         chart_df = pd.DataFrame({
-            'Kategori Risiko': classes,
-            'Probabilitas (%)': [round(p * 100, 2) for p in pred_proba]
+            'Kategori Risiko': ordered_classes,
+            'Probabilitas (%)': ordered_probs
         }).set_index('Kategori Risiko')
         st.bar_chart(chart_df, height=200)
 
-        # Rekomendasi Personal Otomatis
+        # === Rekomendasi diselaraskan dengan semua input & hasil prediksi ===
         with st.expander("💡 Lihat Rekomendasi Tindakan Personal", expanded=True):
             rekomendasi = []
             if phone_before_sleep > 30:
                 rekomendasi.append("📵 **Digital Detox Malam:** Kurangi penggunaan HP minimal 30–60 menit sebelum jam tidur untuk mencegah supresi hormon melatonin akibat cahaya biru.")
+            if daily_screen_time > 8:
+                rekomendasi.append("🖥️ **Kurangi Paparan Layar Harian:** Total screen time di atas 8 jam/hari meningkatkan kelelahan mata dan mengganggu ritme sirkadian.")
+            if notifications > 100:
+                rekomendasi.append("🔕 **Aktifkan Mode Fokus / Do Not Disturb:** Tingginya frekuensi notifikasi memicu fragmentasi perhatian dan kewaspadaan berlebih.")
             if stress_fatigue >= 36:
                 rekomendasi.append("🧘 **Manajemen Stres & Relaksasi:** Skor beban mental-stres Anda cukup tinggi. Lakukan teknik pernapasan dalam (4-7-8) atau peregangan ringan sebelum tidur.")
             if caffeine_cups >= 3:
@@ -227,7 +252,10 @@ with col_result:
                 rekomendasi.append("🏃 **Tingkatkan Aktivitas Fisik:** Tambahkan jalan cepat atau olahraga ringan minimal 20–30 menit di pagi/sore hari untuk membantu regulasi ritme sirkadian.")
             
             if not rekomendasi:
-                st.write("Pertahankan rutinitas tidur teratur dan pola hidup sehat Anda saat ini!")
+                if pred_label in ['High', 'Moderate']:
+                    st.write("Meskipun tiap parameter terlihat moderat, kombinasi kebiasaan harian Anda menunjukkan potensi gangguan tidur. Coba majukan jam tidur 30 menit dan kurangi paparan layar di malam hari.")
+                else:
+                    st.write("Pertahankan rutinitas tidur teratur dan pola hidup sehat Anda saat ini!")
             else:
                 for item in rekomendasi:
                     st.markdown(f"- {item}")
