@@ -12,7 +12,7 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# Custom CSS untuk mempercantik kartu metrik dan tombol
+# Custom CSS
 st.markdown("""
     <style>
     div[data-testid="stMetric"] {
@@ -40,7 +40,7 @@ def load_assets():
         label_encoder = joblib.load(os.path.join(base_dir, 'label_encoder.pkl'))
         return model, preprocessor, label_encoder
     except FileNotFoundError as e:
-        st.error(f"❌ File model tidak ditemukan: {e}. Pastikan `model_insomnia_xgb.pkl`, `preprocessor.pkl`, dan `label_encoder.pkl` berada di folder yang sama dengan file aplikasi ini.")
+        st.error(f"❌ File model tidak ditemukan: {e}. Pastikan file `.pkl` berada di folder yang sama dengan `app.py`.")
         st.stop()
 
 model, preprocessor, label_encoder = load_assets()
@@ -53,8 +53,9 @@ with st.sidebar:
     
     st.subheader("📌 Tentang Model")
     st.info(
-        "Model ini menganalisis **10 parameter gaya hidup** serta **2 fitur interaksi** "
-        "(Rasio Penggunaan Gawai Malam & Beban Stres-Mental) untuk mendeteksi potensi insomnia lebih dini."
+        "Model XGBoost ini menganalisis **10 parameter gaya hidup** dan **2 fitur interaksi**. "
+        "Berdasarkan pola dataset latih, **Tingkat Stres**, **Kelelahan Mental**, **Total Screen Time**, "
+        "dan **Durasi HP Sebelum Tidur** merupakan indikator paling dominan."
     )
     
     st.subheader("🧪 Panduan Skala Input")
@@ -69,7 +70,7 @@ st.title("🌙 Analisis & Prediksi Risiko Insomnia")
 st.markdown("Lengkapi parameter kebiasaan harian dan paparan layar Anda di bawah ini untuk mendapatkan evaluasi tingkat risiko tidur.")
 st.divider()
 
-# 5. Layout Dua Kolom: Kiri (Input Form), Kanan (Hasil Analisis)
+# 5. Layout Dua Kolom
 col_input, col_result = st.columns([1.15, 1], gap="large")
 
 with col_input:
@@ -81,9 +82,8 @@ with col_input:
         with tab1:
             c1, c2 = st.columns(2)
             with c1:
-                age = st.number_input("Usia (Tahun)", min_value=10, max_value=100, value=25)
+                age = st.number_input("Usia (Tahun)", min_value=18, max_value=60, value=25)
                 
-                # === [PERUBAHAN 1] Tampilan Bahasa Indonesia tanpa mengubah nilai input model ===
                 gender_map = {"Male": "Laki-laki", "Female": "Perempuan", "Other": "Lainnya"}
                 gender = st.selectbox("Jenis Kelamin", list(gender_map.keys()), format_func=lambda x: gender_map[x])
                 
@@ -100,17 +100,16 @@ with col_input:
                 occupation = st.selectbox("Pekerjaan", list(occ_map.keys()), format_func=lambda x: occ_map[x])
                 
             with c2:
-                caffeine_cups = st.number_input("Konsumsi Kafein (Cangkir/Hari)", min_value=0, max_value=15, value=1)
-                physical_activity = st.number_input("Aktivitas Fisik (Menit/Hari)", min_value=0, max_value=300, value=30)
+                caffeine_cups = st.number_input("Konsumsi Kafein (Cangkir/Hari)", min_value=0, max_value=4, value=2, help="Rentang dataset latih: 0–4 cangkir/hari")
+                physical_activity = st.number_input("Aktivitas Fisik (Menit/Hari)", min_value=0, max_value=120, value=60, help="Rentang dataset latih: 0–120 menit/hari")
 
         with tab2:
             c3, c4 = st.columns(2)
             with c3:
-                daily_screen_time = st.number_input("Total Screen Time Harian (Jam)", min_value=0.0, max_value=24.0, value=6.0, step=0.5)
-                phone_before_sleep = st.number_input("Main HP Sebelum Tidur (Menit)", min_value=0, max_value=300, value=45)
-                notifications = st.number_input("Notifikasi Diterima / Hari", min_value=0, max_value=500, value=60)
+                daily_screen_time = st.number_input("Total Screen Time Harian (Jam)", min_value=1.0, max_value=10.0, value=5.5, step=0.5, help="Rentang dataset latih: 1–10 jam/hari")
+                phone_before_sleep = st.number_input("Main HP Sebelum Tidur (Menit)", min_value=0, max_value=120, value=60, help="Rentang dataset latih: 0–120 menit")
+                notifications = st.number_input("Notifikasi Diterima / Hari", min_value=20, max_value=300, value=160, help="Rentang dataset latih: 20–300 notifikasi/hari")
             with c4:
-                # 1. Slider Tingkat Stres + Keterangan Dinamis
                 stress_level = st.slider(
                     "Tingkat Stres Harian (1 - 10)", 
                     min_value=1, max_value=10, value=5,
@@ -132,7 +131,6 @@ with col_input:
 
                 st.markdown("<br>", unsafe_allow_html=True)
 
-                # 2. Slider Kelelahan Mental + Keterangan Dinamis
                 mental_fatigue = st.slider(
                     "Skor Kelelahan Mental (1 - 10)", 
                     min_value=1, max_value=10, value=5,
@@ -161,12 +159,12 @@ with col_result:
     if not submit:
         st.info("👈 Silakan isi data di sebelah kiri dan klik **Analisis Risiko Insomnia Sekarang** untuk melihat hasil diagnosa.")
     else:
-        # === [PERUBAHAN 2] Validasi durasi main HP sebelum prediksi dijalankan ===
+        # Validasi konsistensi waktu layar
         if phone_before_sleep > (daily_screen_time * 60):
             st.error("⚠️ Durasi **Main HP Sebelum Tidur** tidak boleh melebihi **Total Screen Time Harian**.")
             st.stop()
 
-        # Susun DataFrame
+        # Susun DataFrame sesuai urutan kolom training
         input_data = pd.DataFrame([{
             'age': age,
             'gender': gender,
@@ -191,26 +189,43 @@ with col_result:
         X_processed = preprocessor.transform(input_data)
         pred_proba = model.predict_proba(X_processed)[0]
 
-        # === [PERUBAHAN 3] Threshold tuning agar tidak bertabrakan dengan kelas dominan ===
         classes = list(label_encoder.classes_)
         idx_high = classes.index('High')
         idx_mod = classes.index('Moderate')
         idx_low = classes.index('Low')
 
-        if pred_proba[idx_high] >= 0.35 and pred_proba[idx_high] >= pred_proba[idx_mod]:
+        # Threshold deteksi dini (sesuai evaluasi notebook & PPT)
+        early_warning_triggered = False
+        if pred_proba[idx_high] >= 0.30 and pred_proba[idx_high] > pred_proba[idx_low]:
             pred_label = 'High'
-        elif pred_proba[idx_mod] >= 0.35 and pred_proba[idx_mod] >= pred_proba[idx_low]:
-            pred_label = 'Moderate'
+            if pred_proba[idx_high] < pred_proba[idx_mod]:
+                early_warning_triggered = True
+        elif pred_proba[idx_low] >= 0.40 and pred_proba[idx_low] >= pred_proba[idx_mod]:
+            pred_label = 'Low'
         else:
             pred_label = classes[int(np.argmax(pred_proba))]
 
         # Banner Status Utama
         if pred_label == 'High':
-            st.error(f"### 🚨 TINGKAT RISIKO: TINGGI (HIGH RISK)\nTerdeteksi indikasi kuat gangguan pola tidur dengan probabilitas risiko tinggi sebesar **{pred_proba[idx_high]*100:.1f}%**.")
+            catatan_threshold = (
+                "\n\n*(Catatan: Status High Risk diaktifkan oleh sistem deteksi dini karena probabilitas risiko tinggi telah melewati ambang batas ≥ 30%)*"
+                if early_warning_triggered else ""
+            )
+            st.error(
+                f"### 🚨 TINGKAT RISIKO: TINGGI (HIGH RISK)\n"
+                f"Terdeteksi indikasi kuat gangguan pola tidur dengan probabilitas risiko tinggi sebesar **{pred_proba[idx_high]*100:.1f}%**."
+                f"{catatan_threshold}"
+            )
         elif pred_label == 'Moderate':
-            st.warning(f"### ⚠️ TINGKAT RISIKO: SEDANG (MODERATE RISK)\nPola kebiasaan Anda mulai membebani kualitas istirahat (Probabilitas Moderate: **{pred_proba[idx_mod]*100:.1f}%**).")
+            st.warning(
+                f"### ⚠️ TINGKAT RISIKO: SEDANG (MODERATE RISK)\n"
+                f"Pola kebiasaan Anda mulai membebani kualitas istirahat (Probabilitas Moderate: **{pred_proba[idx_mod]*100:.1f}%**)."
+            )
         else:
-            st.success(f"### ✅ TINGKAT RISIKO: RENDAH (LOW RISK)\nKebiasaan harian dan manajemen stres Anda berada dalam kategori sehat untuk kualitas tidur optimal.")
+            st.success(
+                f"### ✅ TINGKAT RISIKO: RENDAH (LOW RISK)\n"
+                f"Kebiasaan harian dan manajemen stres Anda berada dalam kategori sehat (Probabilitas Low: **{pred_proba[idx_low]*100:.1f}%**)."
+            )
 
         # Kartu Metrik Fitur Rekayasa
         m1, m2 = st.columns(2)
@@ -225,7 +240,7 @@ with col_result:
             help="Hasil perkalian Tingkat Stres dan Kelelahan Mental (Ideal < 25)."
         )
 
-        # === [PERUBAHAN 4] Grafik diurutkan secara logis: Low -> Moderate -> High ===
+        # Grafik Distribusi Probabilitas (Urut: Low -> Moderate -> High)
         st.markdown("**Distribusi Probabilitas Model:**")
         ordered_classes = ['Low', 'Moderate', 'High']
         ordered_probs = [round(float(pred_proba[classes.index(c)]) * 100, 2) for c in ordered_classes]
@@ -235,21 +250,21 @@ with col_result:
         }).set_index('Kategori Risiko')
         st.bar_chart(chart_df, height=200)
 
-        # === Rekomendasi diselaraskan dengan semua input & hasil prediksi ===
+        # Rekomendasi Personal Otomatis
         with st.expander("💡 Lihat Rekomendasi Tindakan Personal", expanded=True):
             rekomendasi = []
             if phone_before_sleep > 30:
                 rekomendasi.append("📵 **Digital Detox Malam:** Kurangi penggunaan HP minimal 30–60 menit sebelum jam tidur untuk mencegah supresi hormon melatonin akibat cahaya biru.")
-            if daily_screen_time > 8:
-                rekomendasi.append("🖥️ **Kurangi Paparan Layar Harian:** Total screen time di atas 8 jam/hari meningkatkan kelelahan mata dan mengganggu ritme sirkadian.")
-            if notifications > 100:
+            if daily_screen_time > 7:
+                rekomendasi.append("🖥️ **Kurangi Paparan Layar Harian:** Total screen time yang tinggi meningkatkan kelelahan mata dan mengganggu ritme sirkadian.")
+            if notifications > 150:
                 rekomendasi.append("🔕 **Aktifkan Mode Fokus / Do Not Disturb:** Tingginya frekuensi notifikasi memicu fragmentasi perhatian dan kewaspadaan berlebih.")
             if stress_fatigue >= 36:
                 rekomendasi.append("🧘 **Manajemen Stres & Relaksasi:** Skor beban mental-stres Anda cukup tinggi. Lakukan teknik pernapasan dalam (4-7-8) atau peregangan ringan sebelum tidur.")
             if caffeine_cups >= 3:
                 rekomendasi.append("☕ **Batasi Kafein:** Hindari konsumsi kopi/teh berkafein setelah pukul 14.00 siang.")
-            if physical_activity < 20:
-                rekomendasi.append("🏃 **Tingkatkan Aktivitas Fisik:** Tambahkan jalan cepat atau olahraga ringan minimal 20–30 menit di pagi/sore hari untuk membantu regulasi ritme sirkadian.")
+            if physical_activity < 30:
+                rekomendasi.append("🏃 **Tingkatkan Aktivitas Fisik:** Tambahkan jalan cepat atau olahraga ringan minimal 30 menit di pagi/sore hari untuk membantu regulasi ritme sirkadian.")
             
             if not rekomendasi:
                 if pred_label in ['High', 'Moderate']:
