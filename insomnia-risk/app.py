@@ -6,7 +6,7 @@ import os
 
 # 1. Konfigurasi Halaman Utama
 st.set_page_config(
-    page_title="Insomnia Risk AI | Analisis Kesehatan Tidur",
+    page_title="RESTRADAR | Analisis Kesehatan Tidur",
     page_icon="🌙",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -44,7 +44,7 @@ model, preprocessor, label_encoder = load_assets()
 # 3. Sidebar Informasi & Panduan Pengujian
 with st.sidebar:
     st.image("https://cdn-icons-png.flaticon.com/512/3094/3094837.png", width=80)
-    st.title("Insomnia Risk")
+    st.title("RESTRADAR")
     st.divider()
     
     st.subheader("📌 Tentang Model")
